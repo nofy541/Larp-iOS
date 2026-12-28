@@ -12,12 +12,13 @@ struct RemoteView: View {
     @AppStorage("statusBarTimeFormat") private var statusBarTimeFormat: String = "HH:mm"
     @State private var statusClockResult = ""
     @State private var running: Bool = false
+    @State private var effectAPIReport = ""
     @State private var columns: Int = 5
     @AppStorage("rcdockunlimited") private var rcdockunlimited: Bool = false
     @State private var hsRows: Int = 6
     @State private var hsColumns: Int = 4
 
-    @State private var islandGlowColor = Color.purple
+    @AppStorage("nativeIslandGlowColor") private var islandGlowColor = "#AF52DE"
     @AppStorage("nativeIslandGlowRadius") private var islandGlowRadius = 18.0
     @AppStorage("nativeIslandGlowOpacity") private var islandGlowOpacity = 0.8
 
@@ -55,6 +56,7 @@ struct RemoteView: View {
 
     var body: some View {
         List {
+            effectAPISection
             homeSnowSection
             animeClockSection
             gravitySection
@@ -66,6 +68,31 @@ struct RemoteView: View {
             extrasSection
         }
         .navigationTitle(Text(L("Effects")))
+    }
+
+    // MARK: - Effect API inspection
+
+    private var effectAPISection: some View {
+        Section {
+            Button(L("Check effect APIs")) {
+                run("Effect API inspection") {
+                    let machine = String(cString: lara_profile_current_machine())
+                    let build = String(cString: lara_profile_current_build())
+                    let result = lara_inspect_effect_apis(mgr.sbProc) ?? "Effect API inspection failed: no result."
+                    return "\(result)\nDevice: \(machine) / \(build) / \(ProcessInfo.processInfo.operatingSystemVersionString)"
+                } onComplete: { result in
+                    effectAPIReport = result
+                }
+            }
+            if !effectAPIReport.isEmpty {
+                Text(effectAPIReport).font(.footnote).textSelection(.enabled)
+            }
+        } header: {
+            HeaderLabel(text: "Effect compatibility", icon: "checkmark.magnifyingglass")
+        } footer: {
+            Text("Checks the system APIs used by effects without applying changes. API presence still requires an Apply and Restore test on your device. Results are also saved to Logs.")
+        }
+        .disabled(!mgr.rcready || running)
     }
 
     // MARK: - Home Screen Snow
@@ -165,7 +192,7 @@ struct RemoteView: View {
             Toggle(L("Island glow on"), isOn: $glowOn)
                 .onChange(of: glowOn) { v in applyIslandGlow(enabled: v) }
             Toggle(L("Keep glow visible"), isOn: $islandGlowKeepVisible)
-            ColorPicker(L("Glow color"), selection: $islandGlowColor, supportsOpacity: false)
+            ColorPicker(L("Glow color"), selection: colorBinding($islandGlowColor), supportsOpacity: false)
             sliderRow(L("Radius"), $islandGlowRadius, 1...40, 1, "\(Int(islandGlowRadius)) pt")
             sliderRow(islandGlowKeepVisible ? L("Minimum intensity") : L("Intensity"),
                       $islandGlowOpacity, 0...1, 0.05, "\(Int(islandGlowOpacity * 100))%")
@@ -495,7 +522,7 @@ struct RemoteView: View {
 
     private func applyIslandGlow(enabled: Bool) {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        guard UIColor(islandGlowColor).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return }
+        guard UIColor(colorBinding($islandGlowColor).wrappedValue).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return }
         let r = Double(red), g = Double(green), b = Double(blue)
         let radius = islandGlowRadius, opacity = islandGlowOpacity, keepVisible = islandGlowKeepVisible
         run(enabled ? "Dynamic Island Glow" : "Restore Island Shadow") {
@@ -523,10 +550,11 @@ struct RemoteView: View {
 
     private func isRemoteCallFailure(_ result: String) -> Bool {
         let first = result.components(separatedBy: .newlines).first?.lowercased() ?? ""
-        return first.contains("failed") || first.contains("could not") ||
+        return first.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            first.contains("no result") || first.contains("failed") || first.contains("could not") ||
             first.contains("unavailable") || first.contains("invalid") ||
             first.contains("not ready") || first.contains("not initialized") ||
-            first.hasPrefix("anime clock:") || first.hasPrefix("status bar:") ||
+            first.hasPrefix("anime clock:") || first.hasPrefix("status clock:") || first.hasPrefix("status bar:") ||
             first.hasPrefix("status live:") || first.contains("-> -1")
     }
 }

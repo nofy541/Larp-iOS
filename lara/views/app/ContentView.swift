@@ -158,7 +158,7 @@ struct ContentView: View {
                           String(cString: lara_profile_current_machine()),
                           String(cString: lara_profile_current_build()))
         }
-        return L("iOS supported on this device")
+        return mgr.dsready ? L("Runtime initialized on this device") : L("Device profile available; runtime initialization required")
     }
 
     // MARK: - Setup (3 steps)

@@ -501,6 +501,43 @@ static BOOL sb_is_owned_filter(IGDiagnosticBridge *bridge, uint64_t filter) {
 }
 
 
+NSString *lara_inspect_effect_apis(RemoteCall *proc) {
+    if (!proc || proc.isBroken || !proc.isTargetAlive)
+        return @"Effect API inspection failed: RemoteCall is not ready.";
+
+    // Query only Objective-C class/method metadata. No view creation, property
+    // changes, timers or guesses about private layouts on another iOS build.
+    NSArray<NSArray<NSString *> *> *checks = @[
+        @[@"Lock-screen clock", @"CSProminentDisplayView", @"timeView"],
+        @[@"Lock-screen time view", @"CSProminentTimeView"],
+        @[@"Lock-screen window", @"SBCoverSheetWindow"],
+        @[@"Dynamic Island", @"SBSystemApertureContainerView", @"shadowView"],
+        @[@"Dynamic Island window", @"SBSystemApertureWindow"],
+        @[@"Home Screen snow host", @"SBRootFolderView"],
+        @[@"Home Screen snow fallback", @"SBIconContentView"],
+        @[@"Gravity / icon shapes", @"SBIconView", @"iconImageView"],
+        @[@"Icon artwork", @"SBIconImageView"],
+        @[@"Status clock accessor", @"UIApplication", @"statusBarStateAggregator"]
+    ];
+    NSMutableString *report = [NSMutableString string];
+    for (NSArray<NSString *> *check in checks) {
+        if (proc.isBroken || !proc.isTargetAlive)
+            return [@"Effect API inspection failed: RemoteCall session was lost.\n" stringByAppendingString:report];
+        uint64_t cls = remote_getClass(proc, check[1].UTF8String);
+        BOOL present = cls != 0;
+        if (present && check.count == 3) {
+            uint64_t selector = remote_sel(proc, check[2].UTF8String);
+            present = selector && ig_msg(proc, cls, "instancesRespondToSelector:", selector, 0) != 0;
+        }
+        if (proc.isBroken || !proc.isTargetAlive)
+            return [@"Effect API inspection failed: RemoteCall session was lost.\n" stringByAppendingString:report];
+        [report appendFormat:@"%@: %@ (%@%@)\n", check[0],
+            present ? @"API found" : @"API missing",
+            check[1], check.count == 3 ? [@"." stringByAppendingString:check[2]] : @""];
+    }
+    return [@"Effect API inspection complete. API presence does not confirm visual compatibility.\n" stringByAppendingString:report];
+}
+
 #include "Gravity.h"
 
 #include "StatusBarPalette.h"
